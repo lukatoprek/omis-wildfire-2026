@@ -1,0 +1,6 @@
+* text=auto eol=lf
+*.webp binary
+*.woff2 binary
+*.png binary
+*.zip binary
+*.nc binary
