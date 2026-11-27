@@ -1,0 +1,143 @@
+# Every product ID, threshold and fixed fact used by the pipeline.
+# Times are UTC (ISO 8601). Distances in km unless the key says otherwise.
+
+[event]
+fire_reported_utc = "2026-08-13T18:15:00Z"     # HVZ: first report, 20:15 CEST
+no_active_flame_utc = "2026-08-14T10:00:00Z"   # HVZ: about 900 ha, no active flame by 12:00 CEST
+display_tz_name = "CEST"
+display_tz_offset_hours = 2
+# Starting point for the Sentinel-3 search. The reference point used everywhere else is
+# computed from the detections (FRP-weighted centroid of the Omiš cluster).
+search_lat = 43.44
+search_lon = 16.72
+
+[references]
+seacras_ha = 1030
+seacras_url = "https://seacras.com/satellite-analysis-of-the-omis-mimice-wildfire-what-do-the-data-reveal-after-the-fire"
+hvz_ha = 900
+
+[[places]]
+name = "Omiš"
+lat = 43.4446
+lon = 16.6890
+frames = ["local", "regional"]
+
+[[places]]
+name = "Split"
+lat = 43.5081
+lon = 16.4402
+frames = ["regional"]
+
+[sentinel3]
+collection = "sentinel-3-sl-2-frp-ntc"
+search_radius_km = 15.0
+cluster_link_km = 3.0
+coverage_max_km = 2.0          # no 1 km image pixel this close to the fire: the frame does not cover it
+cloud_window_km = 10.0
+cloudy_fraction = 0.5          # above this, a pass without detections counts as cloudy
+residual_fraction_of_peak = 0.1  # a pass with detections below this share of the peak total FRP is "residual"
+products = [
+    "S3B_SL_2_FRP____20260813T201627_20260813T201927_20260815T061113_0179_123_228_0720_ESA_O_NT_005",
+    "S3A_SL_2_FRP____20260813T205208_20260813T205508_20260815T104948_0179_142_371_0540_PS1_O_NT_005",
+    "S3A_SL_2_FRP____20260813T205508_20260813T205808_20260815T104948_0179_142_371_0720_PS1_O_NT_005",
+    "S3A_SL_2_FRP____20260814T090603_20260814T090903_20260815T233651_0179_142_378_2160_PS1_O_NT_005",
+    "S3A_SL_2_FRP____20260814T202857_20260814T203157_20260816T113238_0179_142_385_0720_PS1_O_NT_005",
+]
+
+[sentinel5p]
+collection = "sentinel-5p-l2-co-offl"
+co_variable = "carbonmonoxide_total_column_corrected"
+qa_min = 0.5                   # keep pixels with qa_value strictly above this
+local_radius_km = 30.0
+background_inner_km = 150.0
+background_outer_km = 400.0
+products = [
+    { id = "S5P_OFFL_L2__CO_____20260813T112426_20260813T130555_45770_03_020901_20260815T011939", role = "before" },
+    { id = "S5P_OFFL_L2__CO_____20260814T110520_20260814T124650_45784_03_020901_20260816T010000", role = "fire_day" },
+]
+
+[sentinel2]
+stac_url = "https://earth-search.aws.element84.com/v1"
+collection = "sentinel-2-c1-l2a"
+mask_scl_classes = [0, 1, 3, 6, 8, 9, 10]   # no data, defective, shadow, water, cloud medium/high, cirrus
+burned_min_dnbr = 0.10
+min_patch_ha = 1.0
+s3_buffer_km = 1.0
+perimeter_simplify_m = 10.0
+pixel_area_ha = 0.04           # 20 m x 20 m
+local = [
+    { id = "S2A_T33TXJ_20260811T095144_L2A", role = "pre" },
+    { id = "S2B_T33TXJ_20260814T095452_L2A", role = "morning_after" },
+    { id = "S2C_T33TXJ_20260819T095633_L2A", role = "post" },
+]
+regional = [
+    "S2B_T33TWH_20260814T095452_L2A",
+    "S2B_T33TXH_20260814T095452_L2A",
+    "S2B_T33TYH_20260814T095452_L2A",
+    "S2B_T33TWJ_20260814T095452_L2A",
+    "S2B_T33TXJ_20260814T095452_L2A",
+    "S2B_T33TYJ_20260814T095452_L2A",
+]
+
+# Indicative dNBR severity classes (Key & Benson 2006, USGS FIREMON). dNBR below the first
+# lower bound is unburned and not drawn.
+[[sentinel2.severity]]
+key = "low"
+label = "Low"
+lower = 0.10
+color = "#F7E08A"
+
+[[sentinel2.severity]]
+key = "moderate_low"
+label = "Moderate-low"
+lower = 0.27
+color = "#F3A65A"
+
+[[sentinel2.severity]]
+key = "moderate_high"
+label = "Moderate-high"
+lower = 0.44
+color = "#E0582F"
+
+[[sentinel2.severity]]
+key = "high"
+label = "High"
+lower = 0.66
+color = "#8E1B2E"
+
+[frames]
+crs = "EPSG:32633"
+local = { width_km = 20.0, height_km = 10.0, res_m = 10.0 }
+regional = { width_km = 160.0, height_km = 80.0, res_m = 100.0 }
+snap_m = 20.0                  # frame centre snapped to the Sentinel-2 20 m grid
+
+[render]
+webp_quality = 82
+scene_max_kb = 600
+site_max_mb = 5.0
+regional_nodata_color = "#D9E2DF"
+
+# Timeline axes (UTC). Ticks come from the observations; marks are context only.
+[timeline.s3]
+start_utc = "2026-08-13T17:00:00Z"
+end_utc = "2026-08-14T22:00:00Z"
+marks = [
+    { time_utc = "2026-08-13T18:15:00Z", label = "fire reported 20:15", kind = "event" },
+    { time_utc = "2026-08-13T22:00:00Z", label = "14 Aug", kind = "day" },
+    { time_utc = "2026-08-14T10:00:00Z", label = "no active flame 12:00", kind = "event" },
+]
+
+[timeline.s5p]
+start_utc = "2026-08-13T10:00:00Z"
+end_utc = "2026-08-14T14:00:00Z"
+marks = [
+    { time_utc = "2026-08-13T18:15:00Z", label = "fire reported 20:15", kind = "event" },
+    { time_utc = "2026-08-13T22:00:00Z", label = "14 Aug", kind = "day" },
+]
+
+[timeline.s2]
+start_utc = "2026-08-10T10:00:00Z"
+end_utc = "2026-08-19T22:00:00Z"
+marks = [
+    { time_utc = "2026-08-13T18:15:00Z", label = "fire reported 13 Aug", kind = "event" },
+]
