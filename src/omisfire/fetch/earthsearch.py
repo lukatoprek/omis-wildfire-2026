@@ -83,6 +83,14 @@ def read_to_grid(href: str, dst_transform, dst_shape: tuple[int, int], dst_crs: 
     return destination
 
 
+def cached_on_grid(path: Path, transform, shape: tuple[int, int]) -> bool:
+    """True if a cached GeoTIFF exists and lies exactly on the requested grid (the frame may have moved)."""
+    if not path.exists():
+        return False
+    with rasterio.open(path) as src:
+        return src.transform.almost_equals(transform) and (src.height, src.width) == tuple(shape)
+
+
 def write_geotiff(path: Path, data: np.ndarray, transform, crs: str, nodata: float = 0) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     profile = {"driver": "GTiff", "height": data.shape[1], "width": data.shape[2], "count": data.shape[0],
@@ -100,14 +108,14 @@ def fetch_local(cfg: S2Config, local: Frame, out_dir: Path) -> None:
         item = get_item(cfg, entry.id, items_dir)
         for band, asset in BAND_ASSETS.items():
             target = out_dir / f"{entry.id}_{band}.tif"
-            if target.exists():
+            if cached_on_grid(target, grid20, shape20):
                 continue
             resampling = Resampling.nearest
             data = read_to_grid(item["assets"][asset]["href"], grid20, shape20, local.crs, resampling)
             write_geotiff(target, data, grid20, local.crs)
             print(f"  wrote {target.name}")
         target = out_dir / f"{entry.id}_TCI.tif"
-        if not target.exists():
+        if not cached_on_grid(target, grid10, shape10):
             data = read_to_grid(item["assets"][TCI_ASSET]["href"], grid10, shape10, local.crs, Resampling.bilinear)
             write_geotiff(target, data, grid10, local.crs)
             print(f"  wrote {target.name}")
@@ -134,9 +142,9 @@ def edge_distance_weight(item: dict, transform, shape: tuple[int, int]) -> np.nd
 def fetch_regional(cfg: S2Config, regional: Frame, out_dir: Path) -> None:
     """Feathered mosaic of the configured same-pass tiles' true colour in the regional frame grid."""
     target = out_dir / "regional_TCI.tif"
-    if target.exists():
-        return
     transform, shape = regional.grid()
+    if cached_on_grid(target, transform, shape):
+        return
     weighted = np.zeros((3, *shape), dtype=float)
     weights = np.zeros(shape, dtype=float)
     for item_id in cfg.regional:

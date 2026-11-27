@@ -48,6 +48,16 @@ class References:
 
 
 @dataclass(frozen=True)
+class CoregistrationSpec:
+    target: str
+    tie_frames: tuple[str, ...]
+    reference: str
+    match_km: float
+    min_cluster_mw: float
+    min_ties: int
+
+
+@dataclass(frozen=True)
 class S3Config:
     collection: str
     search_radius_km: float
@@ -57,6 +67,7 @@ class S3Config:
     cloudy_fraction: float
     residual_fraction_of_peak: float
     products: tuple[str, ...]
+    coregistration: tuple[CoregistrationSpec, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -215,7 +226,9 @@ def load_config(path: Path = DEFAULT_CONFIG) -> Config:
         event=event,
         references=References(**raw["references"]),
         places=tuple(Place(p["name"], p["lat"], p["lon"], tuple(p["frames"])) for p in raw["places"]),
-        s3=S3Config(**{**s3, "products": tuple(s3["products"])}),
+        s3=S3Config(**{**s3, "products": tuple(s3["products"]),
+                       "coregistration": tuple(CoregistrationSpec(**{**c, "tie_frames": tuple(c["tie_frames"])})
+                                               for c in s3.get("coregistration", []))}),
         s5p=S5PConfig(**{**s5p, "products": tuple(S5PProduct(**p) for p in s5p["products"])}),
         s2=S2Config(
             **{k: v for k, v in s2.items() if k not in ("local", "regional", "severity", "mask_scl_classes")},

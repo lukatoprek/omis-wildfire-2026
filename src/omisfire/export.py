@@ -23,8 +23,20 @@ MONTHS = ["January", "February", "March", "April", "May", "June", "July", "Augus
           "September", "October", "November", "December"]
 
 
+def rnd(value: float, digits: int) -> float:
+    """Round, and never write '-0.0'."""
+    return round(float(value), digits) + 0.0
+
+
 def r1(value: float) -> float:
-    return round(float(value), 1)
+    return rnd(value, 1)
+
+
+def describe_shift(north_km: float, east_km: float) -> str:
+    """'2.7 km south and 0.8 km west' for a move of (north_km, east_km)."""
+    ns = f"{abs(north_km):.1f} km {'north' if north_km >= 0 else 'south'}"
+    ew = f"{abs(east_km):.1f} km {'east' if east_km >= 0 else 'west'}"
+    return f"{ns} and {ew}"
 
 
 def iso(dt: datetime) -> str:
@@ -82,9 +94,11 @@ def frames_json(frames: dict[str, Frame]) -> dict:
 def s3_json(s3: S3Result, local: Frame, perimeter_d: str, images: dict[str, str], surface: S3SurfaceConfig) -> dict:
     size = 1000 / local.res_m   # 1 km in local frame pixels
     passes = []
+    corrections = {c.target: c for c in s3.coregistrations}
     for p in s3.passes:
         if p.status == STATUS_NOT_COVERED:
             continue
+        co = corrections.get(p.product_id)
         pixels = sorted(p.omis.get(TOTALS_SOURCE, []), key=lambda px: px.frp_mw)
         xs, ys = local.lonlat_to_px([px.lon for px in pixels], [px.lat for px in pixels])
         passes.append({
@@ -98,6 +112,10 @@ def s3_json(s3: S3Result, local: Frame, perimeter_d: str, images: dict[str, str]
             "cloud_pct_10km": None if p.coverage.cloud_fraction is None else round(100 * p.coverage.cloud_fraction),
             "view": "day" if p.coverage.is_day else "night",
             "image": images.get(p.product_id),
+            "coregistered": None if co is None else {
+                "reference": co.reference[:3].replace("S3", "Sentinel-3"),
+                "moved_north_km": round(-co.north_km, 2), "moved_east_km": round(-co.east_km, 2),
+                "distance_km": round(co.distance_km, 1), "n_ties": len(co.ties)},
             "pixels": [{"x": r1(x), "y": r1(y), "size": r1(size), "frp_mw": r1(px.frp_mw)}
                        for px, x, y in zip(pixels, np.atleast_1d(xs), np.atleast_1d(ys), strict=True)],
         })
@@ -118,17 +136,17 @@ def s5p_json(days: list[COPass], regional: Frame) -> dict:
         inside = ((xs.max(axis=1) >= 0) & (xs.min(axis=1) <= regional.width_px)
                   & (ys.max(axis=1) >= 0) & (ys.min(axis=1) <= regional.height_px))
         pixels = [{"points": [[r1(x), r1(y)] for x, y in zip(xs[k], ys[k], strict=True)],
-                   "enh": round(float(d.enhancement[k]), 2)} for k in np.flatnonzero(inside)]
+                   "enh": rnd(d.enhancement[k], 2)} for k in np.flatnonzero(inside)]
         out.append({
             "date": d.overpass.strftime("%Y-%m-%d"),
             "time_utc": iso(d.overpass),
             "role": d.role,
-            "background_median": round(d.background_median, 3),
-            "sigma": round(d.sigma, 3),
-            "local_median": round(d.local_median, 3),
-            "local_enhancement": round(d.local_enhancement, 2),
-            "local_max": round(d.local_max, 2),
-            "z": round(d.z, 1),
+            "background_median": rnd(d.background_median, 3),
+            "sigma": rnd(d.sigma, 3),
+            "local_median": rnd(d.local_median, 3),
+            "local_enhancement": rnd(d.local_enhancement, 2),
+            "local_max": rnd(d.local_max, 2),
+            "z": rnd(d.z, 1),
             "n_local": d.n_local,
             "pixels": pixels,
         })
@@ -201,7 +219,9 @@ def labels_json(cfg: Config, frames: dict[str, Frame]) -> dict:
 
 def s3_provenance(s3: S3Result, cfg: Config, checksums: dict[str, str]) -> list[dict]:
     rows = []
+    corrections = {c.target: c for c in s3.coregistrations}
     for p in s3.passes:
+        co = corrections.get(p.product_id)
         if p.status == STATUS_NOT_COVERED:
             used_for = "checked, does not cover the fire"
         else:
@@ -216,6 +236,13 @@ def s3_provenance(s3: S3Result, cfg: Config, checksums: dict[str, str]) -> list[
             "access": "OData download",
             "used_for": used_for,
             "sha256": checksums.get(f"{p.product_id}.SEN3.zip"),
+            "note": None if co is None else (
+                f"Positions moved {describe_shift(-co.north_km, -co.east_km)} to match Sentinel-3B, "
+                f"measured on {len(co.ties)} other fires seen by both passes."),
+            "coregistration": None if co is None else {
+                "reference_product": co.reference, "north_km": round(co.north_km, 3), "east_km": round(co.east_km, 3),
+                "ties": [{"lat": round(t.lat, 4), "lon": round(t.lon, 4), "north_km": round(t.north_km, 2),
+                          "east_km": round(t.east_km, 2)} for t in co.ties]},
         })
     return rows
 
@@ -237,6 +264,7 @@ def s5p_provenance(days: list[COPass], cfg: Config, checksums: dict[str, str]) -
             "access": "OData download",
             "used_for": f"Sentinel-5P view, {role}",
             "sha256": checksums.get(f"{d.product_id}.nc"),
+            "note": None,
         })
     return rows
 
@@ -264,6 +292,7 @@ def s2_provenance(cfg: Config, items: dict[str, dict]) -> list[dict]:
             "access": f"public COG, windowed read of item {item_id}",
             "used_for": "; ".join(used),
             "sha256": None,
+            "note": None,
         })
     return rows
 

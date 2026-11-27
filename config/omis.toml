@@ -44,6 +44,21 @@ products = [
     "S3A_SL_2_FRP____20260814T202857_20260814T203157_20260816T113238_0179_142_385_0720_PS1_O_NT_005",
 ]
 
+# The S3A night pass of 13 Aug (orbit 371) is geolocated 2-3 km too far north-north-east: every fire
+# it shares with the near-nadir S3B pass 38 minutes earlier is shifted the same way. Its positions are
+# co-registered to S3B with the mean offset of those shared fires, measured on every build. The Omiš
+# fire itself is excluded from the measurement, so the correction rests on independent fires only.
+[[sentinel3.coregistration]]
+target = "S3A_SL_2_FRP____20260813T205208_20260813T205508_20260815T104948_0179_142_371_0540_PS1_O_NT_005"
+tie_frames = [
+    "S3A_SL_2_FRP____20260813T205208_20260813T205508_20260815T104948_0179_142_371_0540_PS1_O_NT_005",
+    "S3A_SL_2_FRP____20260813T205508_20260813T205808_20260815T104948_0179_142_371_0720_PS1_O_NT_005",
+]
+reference = "S3B_SL_2_FRP____20260813T201627_20260813T201927_20260815T061113_0179_123_228_0720_ESA_O_NT_005"
+match_km = 8.0             # a tie: clusters in both passes whose centres are closer than this
+min_cluster_mw = 15.0      # ignore clusters weaker than this (single noisy pixels)
+min_ties = 3
+
 [sentinel5p]
 collection = "sentinel-5p-l2-co-offl"
 co_variable = "carbonmonoxide_total_column_corrected"

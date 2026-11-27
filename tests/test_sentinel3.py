@@ -13,8 +13,10 @@ from omisfire.sentinel3 import (
     classify,
     frp_density,
     frp_values,
+    measure_offset,
     read_detections,
     s3_time,
+    shift_pixels,
     split_clusters,
 )
 
@@ -87,3 +89,13 @@ def test_density_surface_keeps_total_frp_and_lone_pixel_value():
     softened = frp_density(np.array([100.0]), np.array([150.0]), np.array([300.0]),
                            (300, 400), res_m=20.0, footprint_km=1.0, soften_m=250.0)
     assert softened.sum() * 0.02 ** 2 == pytest.approx(300.0, rel=1e-6)
+
+
+def test_coregistration_uses_shared_fires_and_skips_the_fire_under_study():
+    spec = load_config().s3.coregistration[0]
+    reference = [pixel(43.0, 17.0, 50.0), pixel(44.0, 16.0, 50.0), pixel(45.0, 15.0, 50.0), pixel(43.42, 16.77, 900.0)]
+    target = shift_pixels(reference[:3], 2.5, 0.8) + shift_pixels(reference[3:], 9.0, 9.0)  # the Omiš fire disagrees
+    co = measure_offset(target, reference, spec, link_km=3.0, exclude=(43.42, 16.77, 15.0))
+    assert len(co.ties) == 3
+    assert co.north_km == pytest.approx(2.5, abs=0.01)
+    assert co.east_km == pytest.approx(0.8, abs=0.01)

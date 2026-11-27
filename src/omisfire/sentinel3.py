@@ -23,7 +23,7 @@ from pathlib import Path
 import netCDF4
 import numpy as np
 
-from .config import S3Config
+from .config import CoregistrationSpec, S3Config
 from .geo import haversine_km
 
 S3_EPOCH = datetime(2000, 1, 1, tzinfo=timezone.utc)
@@ -100,11 +100,34 @@ class Pass:
         return max(values) if values else None
 
 
+@dataclass(frozen=True)
+class TieFire:
+    lat: float          # reference (S3B) position
+    lon: float
+    north_km: float     # target position minus reference position
+    east_km: float
+
+
+@dataclass(frozen=True)
+class Coregistration:
+    """A measured position offset of one pass relative to a reference pass, and the fires it rests on."""
+    target: str
+    reference: str
+    north_km: float     # mean offset of the target; the correction moves pixels by minus this
+    east_km: float
+    ties: tuple[TieFire, ...]
+
+    @property
+    def distance_km(self) -> float:
+        return float(np.hypot(self.north_km, self.east_km))
+
+
 @dataclass
 class S3Result:
     passes: list[Pass]
     ref_lat: float
     ref_lon: float
+    coregistrations: tuple[Coregistration, ...] = ()
 
     def omis_pixels(self, statuses: tuple[str, ...] = (STATUS_BURNING, STATUS_RESIDUAL)) -> list[FirePixel]:
         """All FRP_in pixels of the Omiš cluster in passes with the given statuses."""
@@ -286,6 +309,55 @@ def frp_weighted_centroid(pixels: list[FirePixel]) -> tuple[float, float]:
             float(np.average([p.lon for p in valid], weights=w)))
 
 
+def cluster_centres(pixels: list[FirePixel], link_km: float, min_total_mw: float) -> list[tuple[float, float]]:
+    """FRP-weighted centres (lat, lon) of the fire clusters whose total FRP is at least min_total_mw."""
+    valid = [p for p in pixels if np.isfinite(p.frp_mw) and p.frp_mw > 0]
+    if not valid:
+        return []
+    labels = cluster_labels(np.array([p.lat for p in valid]), np.array([p.lon for p in valid]), link_km)
+    centres = []
+    for u in np.unique(labels):
+        group = [p for p, lab in zip(valid, labels, strict=True) if lab == u]
+        if sum(p.frp_mw for p in group) >= min_total_mw:
+            centres.append(frp_weighted_centroid(group))
+    return centres
+
+
+def offset_km(lat: float, lon: float, ref_lat: float, ref_lon: float) -> tuple[float, float]:
+    """(north, east) in km from the reference position to the position (small distances)."""
+    north = (lat - ref_lat) * 111.2
+    east = (lon - ref_lon) * 111.2 * np.cos(np.radians(ref_lat))
+    return float(north), float(east)
+
+
+def measure_offset(target: list[FirePixel], reference: list[FirePixel], spec: CoregistrationSpec,
+                   link_km: float, exclude: tuple[float, float, float]) -> Coregistration:
+    """Mean position offset of the target pass from the reference pass, over fires seen by both.
+
+    `exclude` is (lat, lon, radius_km): fires within it (the fire under study) are not used as ties,
+    so the correction does not depend on the observation it corrects.
+    """
+    ex_lat, ex_lon, ex_radius = exclude
+    ref_centres = cluster_centres(reference, link_km, spec.min_cluster_mw)
+    ties = []
+    for lat, lon in cluster_centres(target, link_km, spec.min_cluster_mw):
+        if not ref_centres or float(haversine_km(lat, lon, ex_lat, ex_lon)) <= ex_radius:
+            continue
+        ref_lat, ref_lon = min(ref_centres, key=lambda c: float(haversine_km(lat, lon, c[0], c[1])))
+        if float(haversine_km(lat, lon, ref_lat, ref_lon)) <= spec.match_km:
+            ties.append(TieFire(ref_lat, ref_lon, *offset_km(lat, lon, ref_lat, ref_lon)))
+    if len(ties) < spec.min_ties:
+        raise ValueError(f"only {len(ties)} tie fires for {spec.target[:24]}, need {spec.min_ties}")
+    return Coregistration(spec.target, spec.reference, float(np.mean([t.north_km for t in ties])),
+                          float(np.mean([t.east_km for t in ties])), tuple(ties))
+
+
+def shift_pixels(pixels: list[FirePixel], north_km: float, east_km: float) -> list[FirePixel]:
+    """Move pixels by (north_km, east_km)."""
+    return [replace(p, lat=p.lat + north_km / 111.2,
+                    lon=p.lon + east_km / (111.2 * np.cos(np.radians(p.lat)))) for p in pixels]
+
+
 def _assign(raw: list[tuple[Pass, dict[str, list[FirePixel]]]], lat: float, lon: float,
             cfg: S3Config) -> list[Pass]:
     """Cluster each pass's candidate pixels around (lat, lon) and set the statuses."""
@@ -306,9 +378,10 @@ def _assign(raw: list[tuple[Pass, dict[str, list[FirePixel]]]], lat: float, lon:
 def process_sentinel3(raw_dir: Path, cfg: S3Config, search_lat: float, search_lon: float) -> S3Result:
     """Read every configured product and work out the Omiš fire in each pass.
 
-    The reference point is the FRP-weighted centroid of all Omiš-cluster FRP_in pixels in the
-    burning passes. It is found in two rounds: cluster around the configured search point, compute
-    the centroid, then cluster again around the centroid (and check it no longer moves).
+    Passes listed under coregistration are first moved onto their reference pass (see
+    measure_offset). The reference point is the FRP-weighted centroid of all Omiš-cluster FRP_in
+    pixels in the burning passes. It is found in two rounds: cluster around the configured search
+    point, compute the centroid, then cluster again around the centroid (and check it no longer moves).
     """
     raw: list[tuple[Pass, dict[str, list[FirePixel]]]] = []
     paths = {}
@@ -321,6 +394,19 @@ def process_sentinel3(raw_dir: Path, cfg: S3Config, search_lat: float, search_lo
                 candidates[key] = read_detections(ds, frp_var)
             n_frame[key] = len(candidates[key])
         raw.append((Pass(product_id, Coverage(float("nan")), n_frame), candidates))
+
+    coregistrations = []
+    for spec in cfg.coregistration:
+        target_in = []
+        for frame in spec.tie_frames:
+            with open_member(product_path(raw_dir, frame), FRP_FILES[TOTALS_SOURCE][0]) as ds:
+                target_in += read_detections(ds, FRP_FILES[TOTALS_SOURCE][1])
+        reference_in = next(c for p, c in raw if p.product_id == spec.reference)[TOTALS_SOURCE]
+        co = measure_offset(target_in, reference_in, spec, cfg.cluster_link_km,
+                            (search_lat, search_lon, cfg.search_radius_km))
+        coregistrations.append(co)
+        raw = [(p, {k: shift_pixels(v, -co.north_km, -co.east_km) for k, v in c.items()})
+               if p.product_id == spec.target else (p, c) for p, c in raw]
 
     # Coverage is needed for the status of passes without detections; use the search point first.
     raw = [(replace(p, coverage=check_coverage(paths[p.product_id], search_lat, search_lon, cfg)), c)
@@ -337,7 +423,7 @@ def process_sentinel3(raw_dir: Path, cfg: S3Config, search_lat: float, search_lo
         raise RuntimeError("the reference point did not settle after re-clustering")
 
     passes.sort(key=lambda p: (p.time, p.product_id))
-    return S3Result(passes, ref_lat, ref_lon)
+    return S3Result(passes, ref_lat, ref_lon, tuple(coregistrations))
 
 
 # ----------------------------------------------------------------------------- density surface

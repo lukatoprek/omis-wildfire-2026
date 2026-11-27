@@ -536,6 +536,8 @@ a:hover { text-decoration-thickness: 2px; }
 .products li { margin: 0 0 10px; font-size: 13px; line-height: 1.5; }
 .products .pid { display: block; font-family: "Overpass Mono", monospace; overflow-wrap: anywhere; }
 .products .use { display: block; color: var(--muted); }
+.products .mark { margin-left: 2px; font-family: "Overpass", sans-serif; font-weight: 700; }
+.products .footnote { margin-top: 14px; color: var(--ink); }
 
 .sources-foot {
   display: flex;

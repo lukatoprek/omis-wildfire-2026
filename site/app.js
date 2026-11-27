@@ -214,8 +214,10 @@
     scene.describe = (i) => {
       const p = passes[i], t = data.timeline.s3.ticks[i];
       if (!p.pixels.length) return `Sentinel-3 view of Omiš, ${t.full_label}, no fire detected, clear sky`;
+      const corrected = p.coregistered
+        ? `, positions corrected by ${p.coregistered.distance_km} km to match ${p.coregistered.reference}` : "";
       return `Sentinel-3 fire radiative power over Omiš, ${t.full_label}, ${p.n_px.in} fire pixels, `
-        + `total ${fmtInt(p.frp_total_mw)} MW`;
+        + `total ${fmtInt(p.frp_total_mw)} MW${corrected}`;
     };
     return scene;
   }
@@ -343,8 +345,12 @@
       logBar(root, surface.stops, surface.legend_ticks);
       sample(root, "line", `Final burn perimeter, ${s2Date("post")}`);
       if (!p.pixels.length) el("p", { class: "lg-note" }, root, "No fire detected, clear sky");
-      meta(root, [tl.legend_time, `${p.sat} SLSTR, 1 km pixels, edges softened by ${surface.soften_m} m`,
-        `Image: Sentinel-2, ${s2Date("pre")}`]);
+      const lines = [tl.legend_time, `${p.sat} SLSTR, 1 km pixels, edges softened by ${surface.soften_m} m`];
+      if (p.coregistered) {
+        lines.push(`Positions corrected by ${p.coregistered.distance_km} km to match ${p.coregistered.reference} (see Sources)`);
+      }
+      lines.push(`Image: Sentinel-2, ${s2Date("pre")}`);
+      meta(root, lines);
     } else if (view === "s5p") {
       const d = data.s5p.days[i];
       el("p", { class: "lg-title" }, el("div", { class: "lg-head" }, root), "Carbon monoxide above the regional level");
@@ -755,14 +761,25 @@
       const hm = `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
       return `${d.getUTCDate()} ${months[d.getUTCMonth()]} ${d.getUTCFullYear()}, ${hm} UTC`;
     };
+    const notes = [];
     for (const p of provenance) {
       const li = el("li", {}, list);
-      el("span", { class: "pid" }, li, p.product_id);
+      const pid = el("span", { class: "pid" }, li, p.product_id);
+      if (p.note) {
+        notes.push(p.note);
+        el("span", { class: "mark", "aria-label": `note ${notes.length}` }, pid, "*".repeat(notes.length));
+      }
       el("span", { class: "use" }, li, `${p.mission}, sensed ${fmt(p.sensing_start)}. ${capitalise(p.used_for)}.`);
     }
+    notes.forEach((note, i) => {
+      const li = el("li", { class: "footnote" }, list, `${"*".repeat(i + 1)} ${note} `);
+      el("a", { href: README_CORRECTION }, li, "Details in the README");
+      li.append(".");
+    });
   }
 
   const capitalise = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+  const README_CORRECTION = "https://github.com/lukatoprek/omis-wildfire-2026#sentinel-3a-position-correction";
 
   // ------------------------------------------------------------------ main
 
