@@ -17,10 +17,10 @@
 
   <header class="intro">
     <h1>The 2026 Omiš wildfire in Sentinel-2, -3 and -5P data</h1>
-    <p>On the evening of 13 August 2026 a wildfire spread from Lokva Rogoznica towards Omiš on the Croatian coast. The map shows it in openly available Copernicus data from 11 to 19 August, using Sentinel-3 fire detections, Sentinel-5P carbon monoxide measurements and Sentinel-2 imagery.</p>
   </header>
 
   <section class="viewer" aria-label="Map of the fire by satellite">
+    <div class="viewer-head">
     <fieldset class="tabs">
       <legend class="sr-only">Satellite</legend>
       <label class="tab" data-sat="s3">
@@ -45,6 +45,8 @@
         <span class="tab-name" data-text="Sentinel-2">Sentinel-2</span>
       </label>
     </fieldset>
+    <p class="lede">On the evening of 13 August 2026 a wildfire spread from Lokva Rogoznica towards Omiš on the Croatian coast. The map shows it in openly available Copernicus data from 11 to 19 August, using <span class="nowrap">Sentinel-3</span> fire detections, <span class="nowrap">Sentinel-5P</span> carbon monoxide measurements and <span class="nowrap">Sentinel-2</span> imagery.</p>
+    </div>
     <div class="band" aria-hidden="true"></div>
     <div class="map-wrap">
       <div class="map" id="map"></div>
