@@ -95,6 +95,7 @@ class S2Config:
     stac_url: str
     collection: str
     mask_scl_classes: tuple[int, ...]
+    dark_nir_max: float
     burned_min_dnbr: float
     min_patch_ha: float
     s3_buffer_km: float

@@ -3,7 +3,7 @@ import pytest
 
 from omisfire.config import load_config
 from omisfire.fetch.earthsearch import scale_offset
-from omisfire.sentinel2 import area_ha, nbr, reflectance, severity_classes
+from omisfire.sentinel2 import area_ha, invalid_mask, nbr, reflectance, severity_classes
 
 CFG = load_config().s2
 ITEM = {"assets": {"nir08": {"raster:bands": [{"scale": 0.0001, "offset": -0.1}]}}}
@@ -34,3 +34,9 @@ def test_dnbr_class_boundaries():
 def test_area_is_pixel_count_times_four_hundredths_of_a_hectare():
     assert area_ha(25, CFG.pixel_area_ha) == pytest.approx(1.0)
     assert area_ha(29857, CFG.pixel_area_ha) == pytest.approx(1194.28)
+
+
+def test_dark_water_is_masked_even_when_scl_misses_it():
+    scl = np.array([5, 5, 6, 4])                      # bare soil, bare soil, water, vegetation
+    nir = np.array([-0.005, 0.12, 0.30, np.nan])      # river at the noise floor, burnt ground, -, no data
+    assert invalid_mask(scl, CFG.mask_scl_classes, nir, CFG.dark_nir_max).tolist() == [True, False, True, True]

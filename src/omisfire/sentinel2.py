@@ -4,7 +4,8 @@ Steps (all on the 20 m grid of the local frame):
 1. reflectance = DN x scale + offset, with scale and offset from the STAC item (DN 0 is no data);
 2. NBR = (B8A - B12) / (B8A + B12), NaN where the denominator is not positive;
 3. a pixel is masked when either date has an SCL class in the configured list
-   (no data, defective, cloud shadow, water, cloud, cirrus);
+   (no data, defective, cloud shadow, water, cloud, cirrus), or near-infrared reflectance so low
+   that NBR is noise (narrow rivers and deep shadow that SCL misses);
 4. dNBR = NBR(pre) - NBR(post);
 5. indicative severity classes (Key & Benson 2006, USGS FIREMON);
 6. burned = dNBR >= the lowest class bound;
@@ -62,8 +63,9 @@ def nbr(nir: np.ndarray, swir: np.ndarray) -> np.ndarray:
     return result
 
 
-def invalid_mask(scl: np.ndarray, classes: tuple[int, ...]) -> np.ndarray:
-    return np.isin(scl, classes)
+def invalid_mask(scl: np.ndarray, classes: tuple[int, ...], nir: np.ndarray, dark_nir_max: float) -> np.ndarray:
+    """Pixels where NBR cannot be trusted: excluded SCL classes, missing data, or near-zero near-infrared."""
+    return np.isin(scl, classes) | ~(nir >= dark_nir_max)
 
 
 def severity_classes(dnbr: np.ndarray, classes: tuple[SeverityClass, ...]) -> np.ndarray:
@@ -151,7 +153,7 @@ def burn_severity(interim_dir: Path, items: dict[str, dict], cfg: S2Config, s3_x
         nir = reflectance(nir_dn, *scale_offset(item, BAND_ASSETS["B8A"]))
         swir = reflectance(swir_dn, *scale_offset(item, BAND_ASSETS["B12"]))
         nbrs[role] = nbr(nir, swir)
-        bad = invalid_mask(scl, cfg.mask_scl_classes)
+        bad = invalid_mask(scl, cfg.mask_scl_classes, nir, cfg.dark_nir_max)
         invalid = bad if invalid is None else invalid | bad
 
     dnbr = nbrs["pre"] - nbrs["post"]
