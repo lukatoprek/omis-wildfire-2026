@@ -338,3 +338,37 @@ def process_sentinel3(raw_dir: Path, cfg: S3Config, search_lat: float, search_lo
 
     passes.sort(key=lambda p: (p.time, p.product_id))
     return S3Result(passes, ref_lat, ref_lon)
+
+
+# ----------------------------------------------------------------------------- density surface
+
+def gaussian_blur(grid: np.ndarray, sigma_px: float) -> np.ndarray:
+    """Separable Gaussian blur that keeps the grid's total (the kernel sums to 1; edges are zero-padded)."""
+    if sigma_px <= 0:
+        return grid.copy()
+    radius = int(3 * sigma_px) + 1
+    x = np.arange(-radius, radius + 1)
+    kernel = np.exp(-0.5 * (x / sigma_px) ** 2)
+    kernel /= kernel.sum()
+    rows = np.apply_along_axis(lambda r: np.convolve(r, kernel, mode="same"), 1, grid)
+    return np.apply_along_axis(lambda c: np.convolve(c, kernel, mode="same"), 0, rows)
+
+
+def frp_density(xs: np.ndarray, ys: np.ndarray, frp_mw: np.ndarray, shape: tuple[int, int], res_m: float,
+                footprint_km: float, soften_m: float) -> np.ndarray:
+    """Fire radiative power per km2 on a grid, from detections at grid coordinates (xs, ys) in grid pixels.
+
+    Each detection's FRP is spread evenly over its square footprint (so a lone 1 km pixel of 300 MW
+    gives 300 MW/km2), then softened with a Gaussian. Summing density x cell area gives back the total FRP.
+    """
+    grid = np.zeros(shape, dtype=float)
+    half = footprint_km * 1000 / res_m / 2
+    cell_km2 = (res_m / 1000) ** 2
+    for x, y, mw in zip(xs, ys, frp_mw, strict=True):
+        if not np.isfinite(mw):
+            continue
+        x0, x1 = round(x - half), round(x + half)
+        y0, y1 = round(y - half), round(y + half)
+        # MW per km2 over the footprint; any part of a footprint off the grid is simply not drawn.
+        grid[max(y0, 0):max(y1, 0), max(x0, 0):max(x1, 0)] += mw / ((x1 - x0) * (y1 - y0) * cell_km2)
+    return gaussian_blur(grid, soften_m / res_m)

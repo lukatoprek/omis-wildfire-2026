@@ -129,6 +129,24 @@ class FramesConfig:
 
 
 @dataclass(frozen=True)
+class SurfaceStop:
+    value: float
+    color: str
+
+
+@dataclass(frozen=True)
+class S3SurfaceConfig:
+    res_m: float
+    footprint_km: float
+    soften_m: float
+    transparent_below: float
+    opaque_at: float
+    max_alpha: float
+    legend_ticks: tuple[float, ...]
+    stops: tuple[SurfaceStop, ...]
+
+
+@dataclass(frozen=True)
 class RenderConfig:
     webp_quality: int
     scene_max_kb: float
@@ -159,6 +177,7 @@ class Config:
     s5p: S5PConfig
     s2: S2Config
     frames: FramesConfig
+    s3_surface: S3SurfaceConfig
     render: RenderConfig
     timeline: dict[str, TimelineAxis]
 
@@ -205,6 +224,9 @@ def load_config(path: Path = DEFAULT_CONFIG) -> Config:
             severity=severity,
         ),
         frames=FramesConfig(fr["crs"], FrameSpec(**fr["local"]), FrameSpec(**fr["regional"]), fr["snap_m"]),
+        s3_surface=S3SurfaceConfig(**{**raw["s3_surface"],
+                                      "legend_ticks": tuple(raw["s3_surface"]["legend_ticks"]),
+                                      "stops": tuple(SurfaceStop(**s) for s in raw["s3_surface"]["stops"])}),
         render=RenderConfig(**raw["render"]),
         timeline={name: _timeline(axis) for name, axis in raw["timeline"].items()},
     )

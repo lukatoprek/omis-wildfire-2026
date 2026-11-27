@@ -15,6 +15,8 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
+import numpy as np
+
 from .config import DEFAULT_CONFIG, REPO_ROOT, Config, load_config
 from .export import (
     check_budget,
@@ -33,9 +35,9 @@ from .export import (
 from .fetch import cdse, earthsearch
 from .frames import make_frames
 from .geo import lonlat_to_xy
-from .render import severity_overlay, true_colour
+from .render import density_overlay, severity_overlay, true_colour
 from .sentinel2 import burn_severity
-from .sentinel3 import process_sentinel3
+from .sentinel3 import STATUS_NOT_COVERED, TOTALS_SOURCE, frp_density, process_sentinel3
 from .sentinel5p import process_sentinel5p
 
 
@@ -104,8 +106,24 @@ def build(cfg: Config, paths: Paths) -> None:
     size = severity_overlay(burn.severity, cfg.s2.severity, upscale, out / "s2_severity_local.webp", cfg.render)
     print(f"  s2_severity_local.webp {size:.0f} KB")
 
+    s3_images = {}
+    surface = cfg.s3_surface
+    grid_shape = local.grid(surface.res_m)[1]
+    scale = local.res_m / surface.res_m        # local frame pixels -> surface grid cells
+    for p in s3.passes:
+        pixels = p.omis.get(TOTALS_SOURCE, [])
+        if p.status == STATUS_NOT_COVERED or not pixels:
+            continue
+        xs, ys = local.lonlat_to_px([px.lon for px in pixels], [px.lat for px in pixels])
+        density = frp_density(xs * scale, ys * scale, np.array([px.frp_mw for px in pixels]), grid_shape,
+                              surface.res_m, surface.footprint_km, surface.soften_m)
+        name = f"s3_frp_{p.time:%Y%m%dT%H%M}.webp"
+        size = density_overlay(density, surface, out / name, cfg.render)
+        s3_images[p.product_id] = name
+        print(f"  {name} {size:.0f} KB, peak {density.max():.0f} MW/km2")
+
     print("JSON")
-    s3_data = s3_json(s3, local, perimeter_d)
+    s3_data = s3_json(s3, local, perimeter_d, s3_images, surface)
     s5p_data = s5p_json(co_days, regional)
     s2_data = s2_json(cfg, items, burn, images, "s2_severity_local.webp", perimeter_d)
     s5p_data["background_image"] = regional_name

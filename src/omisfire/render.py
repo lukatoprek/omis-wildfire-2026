@@ -8,7 +8,7 @@ import numpy as np
 import rasterio
 from PIL import Image
 
-from .config import RenderConfig, SeverityClass
+from .config import RenderConfig, S3SurfaceConfig, SeverityClass
 
 
 def hex_to_rgb(color: str) -> tuple[int, int, int]:
@@ -47,3 +47,15 @@ def severity_overlay(severity: np.ndarray, classes: tuple[SeverityClass, ...], u
     rgba = palette[severity]
     rgba = np.repeat(np.repeat(rgba, upscale, axis=0), upscale, axis=1)
     return save_webp(Image.fromarray(rgba, "RGBA"), out, cfg, lossless=True)
+
+
+def density_overlay(density: np.ndarray, surface: S3SurfaceConfig, out: Path, cfg: RenderConfig) -> float:
+    """RGBA image of a fire radiative power density surface (MW/km2), colour and opacity on a log scale."""
+    log_d = np.log10(np.clip(density, 1e-6, None))
+    stop_v = np.log10([s.value for s in surface.stops])
+    stop_rgb = np.array([hex_to_rgb(s.color) for s in surface.stops], dtype=float)
+    rgb = np.stack([np.interp(log_d, stop_v, stop_rgb[:, k]) for k in range(3)], axis=-1)
+    lo, hi = np.log10(surface.transparent_below), np.log10(surface.opaque_at)
+    alpha = np.clip((log_d - lo) / (hi - lo), 0, 1) * surface.max_alpha
+    rgba = np.dstack([rgb, alpha * 255]).round().astype(np.uint8)
+    return save_webp(Image.fromarray(rgba, "RGBA"), out, cfg)

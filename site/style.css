@@ -194,8 +194,6 @@ a:hover { text-decoration-thickness: 2px; }
 }
 .place-dot { fill: #FFFFFF; }
 
-.fire-px { stroke: rgba(77, 27, 11, 0.35); stroke-width: 1px; vector-effect: non-scaling-stroke; }
-
 .perimeter { fill: none; stroke: #FFFFFF; stroke-opacity: 0.85; stroke-linejoin: round; stroke-linecap: round; }
 .s2-overlay .perimeter { stroke-opacity: 1; }
 

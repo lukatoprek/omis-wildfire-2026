@@ -111,6 +111,26 @@ local = { width_km = 20.0, height_km = 10.0, res_m = 10.0 }
 regional = { width_km = 160.0, height_km = 80.0, res_m = 100.0 }
 snap_m = 20.0                  # frame centre snapped to the Sentinel-2 20 m grid
 
+# Sentinel-3 fire radiative power drawn as a density surface: each detection's FRP is spread evenly
+# over its 1 km footprint and softened with a Gaussian of 250 m (about the product's position
+# uncertainty). The surface integrates back to the pass total, and an isolated pixel keeps its own
+# value, because MW over a 1 km2 footprint is the same number in MW per km2.
+[s3_surface]
+res_m = 20.0
+footprint_km = 1.0
+soften_m = 250.0
+transparent_below = 3.0        # MW/km2: fully transparent at or below this
+opaque_at = 20.0               # MW/km2: full opacity from here on (log ramp in between)
+max_alpha = 0.92
+legend_ticks = [10, 30, 100, 300, 1000]
+stops = [
+    { value = 10, color = "#FFE9A8" },
+    { value = 50, color = "#F9B35A" },
+    { value = 150, color = "#E8692E" },
+    { value = 400, color = "#B32A1C" },
+    { value = 1000, color = "#5E0E12" },
+]
+
 [render]
 webp_quality = 82
 scene_max_kb = 600

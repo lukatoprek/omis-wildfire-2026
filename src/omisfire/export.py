@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 from shapely.geometry import MultiPolygon, Polygon
 
-from .config import Config
+from .config import Config, S3SurfaceConfig
 from .frames import Frame, local_in_regional
 from .sentinel2 import BurnResult
 from .sentinel3 import STATUS_NOT_COVERED, TOTALS_SOURCE, S3Result
@@ -79,7 +79,7 @@ def frames_json(frames: dict[str, Frame]) -> dict:
     return out
 
 
-def s3_json(s3: S3Result, local: Frame, perimeter_d: str) -> dict:
+def s3_json(s3: S3Result, local: Frame, perimeter_d: str, images: dict[str, str], surface: S3SurfaceConfig) -> dict:
     size = 1000 / local.res_m   # 1 km in local frame pixels
     passes = []
     for p in s3.passes:
@@ -97,10 +97,18 @@ def s3_json(s3: S3Result, local: Frame, perimeter_d: str) -> dict:
             "frp_max_mw": None if p.frp_max_mw is None else r1(p.frp_max_mw),
             "cloud_pct_10km": None if p.coverage.cloud_fraction is None else round(100 * p.coverage.cloud_fraction),
             "view": "day" if p.coverage.is_day else "night",
+            "image": images.get(p.product_id),
             "pixels": [{"x": r1(x), "y": r1(y), "size": r1(size), "frp_mw": r1(px.frp_mw)}
                        for px, x, y in zip(pixels, np.atleast_1d(xs), np.atleast_1d(ys), strict=True)],
         })
-    return {"passes": passes, "perimeter_path": perimeter_d}
+    return {
+        "passes": passes,
+        "perimeter_path": perimeter_d,
+        "surface": {"unit": "MW/km2", "footprint_km": surface.footprint_km, "soften_m": surface.soften_m,
+                    "transparent_below": surface.transparent_below, "opaque_at": surface.opaque_at,
+                    "max_alpha": surface.max_alpha, "legend_ticks": list(surface.legend_ticks),
+                    "stops": [{"value": s.value, "color": s.color} for s in surface.stops]},
+    }
 
 
 def s5p_json(days: list[COPass], regional: Frame) -> dict:

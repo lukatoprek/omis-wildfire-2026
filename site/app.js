@@ -16,14 +16,8 @@
     s2: { name: "Sentinel-2", frame: "local" },
   };
 
-  // Data colours (constant, independent of the satellite theme colours).
-  const FRP_CLASSES = [
-    { below: 50, color: "#FFE9A8", label: "< 50" },
-    { below: 150, color: "#F9B35A", label: "50–150" },
-    { below: 400, color: "#E8692E", label: "150–400" },
-    { below: 1000, color: "#B32A1C", label: "400–1000" },
-    { below: Infinity, color: "#5E0E12", label: "> 1000" },
-  ];
+  // Data colours (constant, independent of the satellite theme colours). The Sentinel-3 scale comes
+  // from s3.json, so the legend always matches the rendered surface.
   const CO_STOPS = ["#EBDDF3", "#C9A6E0", "#9E6BC7", "#6E3FA0", "#3E1C66"]; // 0, 1.5, 3, 4.5, 6+
   const CO_MAX = 6;
   const CO_OPAQUE_AT = 2; // opacity rises from 0 at enh <= 0 to 0.9 at enh >= 2
@@ -99,8 +93,6 @@
     const f = x - i;
     return `rgb(${a.map((v, k) => Math.round(lerp(v, b[k], f))).join(",")})`;
   }
-
-  const frpColor = (mw) => FRP_CLASSES.find((c) => mw < c.below).color;
 
   // ------------------------------------------------------------------ scenes
 
@@ -179,10 +171,7 @@
     scene.image(`data/${data.s3.base_image}`);
     for (const pass of passes) {
       const g = svg("g", { class: "tick-layer" }, scene.svg);
-      for (const px of pass.pixels) {
-        svg("rect", { class: "fire-px", x: px.x - px.size / 2, y: px.y - px.size / 2, width: px.size,
-          height: px.size, fill: frpColor(px.frp_mw) }, g);
-      }
+      if (pass.image) scene.image(`data/${pass.image}`, g);
       scene.layers.push(g);
     }
     const perimeter = perimeterPath(data.s3.perimeter_path, scene.svg, scene);
@@ -192,7 +181,8 @@
     scene.describe = (i) => {
       const p = passes[i], t = data.timeline.s3.ticks[i];
       if (!p.pixels.length) return `Sentinel-3 view of Omiš, ${t.full_label}, no fire detected, clear sky`;
-      return `Sentinel-3 fire pixels over Omiš, ${t.full_label}, ${p.n_px.in} pixels, total ${fmtInt(p.frp_total_mw)} MW`;
+      return `Sentinel-3 fire radiative power over Omiš, ${t.full_label}, ${p.n_px.in} fire pixels, `
+        + `total ${fmtInt(p.frp_total_mw)} MW`;
     };
     return scene;
   }
@@ -281,6 +271,19 @@
     return row;
   }
 
+  /** Continuous colour bar on a log scale, labelled at the given values; the last label gets a "+". */
+  function logBar(parent, stops, labels) {
+    const lo = Math.log10(stops[0].value), hi = Math.log10(stops[stops.length - 1].value);
+    const at = (v) => ((Math.log10(v) - lo) / (hi - lo)) * 100;
+    const scale = el("div", { class: "lg-scale" }, parent);
+    const gradient = stops.map((st) => `${st.color} ${at(st.value).toFixed(1)}%`).join(", ");
+    el("div", { class: "lg-bar", style: `background: linear-gradient(to right, ${gradient})` }, scale);
+    const ticks = el("div", { class: "lg-ticks" }, scale);
+    labels.forEach((v, i) => el("span", { style: `left:${at(v)}%` }, ticks,
+      `${fmtInt(v)}${i === labels.length - 1 ? "+" : ""}`));
+    return scale;
+  }
+
   function meta(parent, lines) {
     const ul = el("ul", { class: "lg-meta" }, parent);
     for (const line of lines) el("li", {}, ul, line);
@@ -299,11 +302,13 @@
     const s2Date = (role) => data.timeline.s2.ticks[data.s2.dates.findIndex((d) => d.role === role)].date_label;
     if (view === "s3") {
       const p = data.s3.passes[i];
-      el("p", { class: "lg-title" }, el("div", { class: "lg-head" }, root), "Fire radiative power, MW");
-      swatches(root, FRP_CLASSES);
+      const surface = data.s3.surface;
+      el("p", { class: "lg-title" }, el("div", { class: "lg-head" }, root), "Fire radiative power, MW per km²");
+      logBar(root, surface.stops, surface.legend_ticks);
       sample(root, "line", `Final burn perimeter, ${s2Date("post")}`);
       if (!p.pixels.length) el("p", { class: "lg-note" }, root, "No fire detected, clear sky");
-      meta(root, [tl.legend_time, `${p.sat} SLSTR, 1 km pixels`, `Image: Sentinel-2, ${s2Date("pre")}`]);
+      meta(root, [tl.legend_time, `${p.sat} SLSTR, 1 km pixels, edges softened by ${surface.soften_m} m`,
+        `Image: Sentinel-2, ${s2Date("pre")}`]);
     } else if (view === "s5p") {
       const d = data.s5p.days[i];
       el("p", { class: "lg-title" }, el("div", { class: "lg-head" }, root), "Carbon monoxide above the regional level");
@@ -367,6 +372,11 @@
 
     load(spec) {
       this.stop();
+      this.cancelAnim();
+      this.cancelAnim = () => {};
+      this.dragging = false;
+      this.handle.classList.remove("is-dragging");
+      this.mix = { a: 0, b: 0, f: 0 };   // never carry a tick index over from the previous view
       this.spec = spec;
       this.start = Date.parse(spec.axis.start_utc);
       this.end = Date.parse(spec.axis.end_utc);
@@ -605,17 +615,27 @@
 
   // ------------------------------------------------------------------ view switching
 
-  function switchScenes(from, to, data, done) {
+  let switchToken = 0;
+
+  /** Show `to` instead of `from`. A newer switch always takes over cleanly from one still running. */
+  function switchScenes(from, to, all, data, done) {
+    const token = ++switchToken;
+    for (const sc of all) {
+      sc.root.getAnimations().forEach((a) => a.cancel());
+      sc.root.classList.remove("is-leaving");
+      sc.root.style.zIndex = "";
+      sc.root.classList.toggle("is-active", sc === to);
+    }
     const zoom = from.frameName !== to.frameName;
     const finish = () => {
-      from.root.classList.remove("is-active", "is-leaving");
+      if (token !== switchToken) return;
+      from.root.classList.remove("is-leaving");
       from.root.getAnimations().forEach((a) => a.cancel());
       to.root.getAnimations().forEach((a) => a.cancel());
       from.root.style.zIndex = to.root.style.zIndex = "";
       done();
     };
-    to.root.classList.add("is-active");
-    if (reduced()) { finish(); return; }
+    if (reduced() || from === to) { finish(); return; }
     from.root.classList.add("is-leaving");
     const timing = { duration: zoom ? DURATION.zoom : DURATION.view, easing: EASING, fill: "both" };
     if (!zoom) {
@@ -665,9 +685,14 @@
         return;
       }
       let reach = 0;
+      // How far the page can still scroll. A block near the end may never reach the 55 % line, so its
+      // build ends where its top will sit once the page is scrolled to the bottom.
+      const remaining = Math.max(0, document.documentElement.scrollHeight - vh - window.scrollY);
       for (const b of blocks) {
         const r = b.getBoundingClientRect();
-        const p = clamp((0.92 * vh - r.top) / ((0.92 - 0.55) * vh), 0, 1);
+        const end = Math.max(0.55 * vh, r.top - remaining);
+        const start = Math.max(0.92 * vh, end + 0.25 * vh);
+        const p = clamp((start - r.top) / (start - end), 0, 1);
         b.style.setProperty("--p", p.toFixed(4));
         if (p > 0) {
           const q = clamp((p - 0.15) / 0.45, 0, 1);
@@ -760,12 +785,9 @@
       const to = scene();
       to.reset();
       timeline.load(data.timeline[view]);
-      if (from === to) {
-        to.root.classList.add("is-active");
-        return;
-      }
+      if (from === to) return;
       to.enter(from.frameName === to.frameName ? DURATION.view : DURATION.zoom);
-      switchScenes(from, to, data, () => {
+      switchScenes(from, to, Object.values(scenes), data, () => {
         live.textContent = `${VIEWS[view].name} view, ${data.timeline[view].ticks[0].full_label}`;
       });
     };

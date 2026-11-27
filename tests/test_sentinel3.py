@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 
 import netCDF4
 import numpy as np
+import pytest
 
 from omisfire.config import load_config
 from omisfire.sentinel3 import (
@@ -10,6 +11,7 @@ from omisfire.sentinel3 import (
     FirePixel,
     Pass,
     classify,
+    frp_density,
     frp_values,
     read_detections,
     s3_time,
@@ -74,3 +76,14 @@ def test_far_product_is_not_covered():
     p = Pass("S3A_SL_2_FRP____20260813T205508_20260813T205808", Coverage(nearest_km=22.9), {"in": 170})
     p.omis = {"in": [], "an": [], "bn": []}
     assert classify(p, peak_total_mw=2461.0, cfg=CFG) == STATUS_NOT_COVERED
+
+
+def test_density_surface_keeps_total_frp_and_lone_pixel_value():
+    # 20 m cells: a 1 km footprint is 50 x 50 cells. Two pixels well inside a 400 x 300 grid.
+    density = frp_density(np.array([100.0, 250.0]), np.array([150.0, 150.0]), np.array([300.0, 40.0]),
+                          (300, 400), res_m=20.0, footprint_km=1.0, soften_m=0.0)
+    assert density.sum() * 0.02 ** 2 == pytest.approx(340.0)
+    assert density[150, 100] == pytest.approx(300.0)     # MW over 1 km2 = MW per km2
+    softened = frp_density(np.array([100.0]), np.array([150.0]), np.array([300.0]),
+                           (300, 400), res_m=20.0, footprint_km=1.0, soften_m=250.0)
+    assert softened.sum() * 0.02 ** 2 == pytest.approx(300.0, rel=1e-6)
