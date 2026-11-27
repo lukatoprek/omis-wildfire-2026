@@ -197,7 +197,7 @@ def s3_provenance(s3: S3Result, cfg: Config, checksums: dict[str, str]) -> list[
         if p.status == STATUS_NOT_COVERED:
             used_for = "checked, does not cover the fire"
         else:
-            used_for = f"Sentinel-3 view, {full_label(p.time, cfg)}"
+            used_for = f"Sentinel-3 view, over the fire at {full_label(p.time, cfg)}"
         rows.append({
             "mission": p.satellite, "instrument": "SLSTR", "product_type": "SL_2_FRP (fire radiative power)",
             "product_id": p.product_id, "collection": cfg.s3.collection,
@@ -227,7 +227,7 @@ def s5p_provenance(days: list[COPass], cfg: Config, checksums: dict[str, str]) -
             "processing_baseline": ".".join(processor[i:i + 2] for i in (0, 2, 4)),
             "timeliness": "offline" if "_OFFL_" in d.product_id else None,
             "access": "OData download",
-            "used_for": f"Sentinel-5P view, {role}, {full_label(d.overpass, cfg)}",
+            "used_for": f"Sentinel-5P view, {role}",
             "sha256": checksums.get(f"{d.product_id}.nc"),
         })
     return rows

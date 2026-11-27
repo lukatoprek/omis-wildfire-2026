@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The 2026 Omiš wildfire in Sentinel-2, -3 and -5P data</title>
+  <meta name="description" content="Sentinel-3 fire detections, Sentinel-5P carbon monoxide and Sentinel-2 burn severity for the August 2026 Omiš wildfire in Croatia.">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="fonts/overpass-latin-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/overpass-latin-700.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="data/s2_local_20260811.webp" as="image" type="image/webp">
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+<main class="page">
+
+  <header class="intro">
+    <h1>The 2026 Omiš wildfire in Sentinel-2, -3 and -5P data</h1>
+    <p>On the evening of 13 August 2026 a wildfire spread from Lokva Rogoznica towards Omiš on the Croatian coast. The map shows it in openly available Copernicus data from 11 to 19 August, using Sentinel-3 fire detections, Sentinel-5P carbon monoxide measurements and Sentinel-2 imagery.</p>
+  </header>
+
+  <section class="viewer" aria-label="Map of the fire by satellite">
+    <fieldset class="tabs">
+      <legend class="sr-only">Satellite</legend>
+      <label class="tab" data-sat="s3">
+        <input class="sr-only" type="radio" name="satellite" value="s3" checked>
+        <svg class="mini" viewBox="20 30 280 170" aria-hidden="true" focusable="false">
+          <path d="M130 105 L160 92 L215 112 L185 125 Z"/><path d="M130 105 L130 150 L185 170 L185 125"/><path d="M185 170 L215 157 L215 112"/><path d="M132 112 L112 100"/><path d="M114 86 L34 38 L24 52 L104 100 Z"/><path d="M180 104 A12 5 0 1 0 204 104 A12 5 0 1 0 180 104"/>
+        </svg>
+        <span class="tab-name" data-text="Sentinel-3">Sentinel-3</span>
+      </label>
+      <label class="tab" data-sat="s5p">
+        <input class="sr-only" type="radio" name="satellite" value="s5p">
+        <svg class="mini" viewBox="20 30 280 170" aria-hidden="true" focusable="false">
+          <path d="M135 110 L160 100 L200 115 L175 125 Z"/><path d="M135 110 L135 150 L175 165 L175 125"/><path d="M175 165 L200 155 L200 115"/><path d="M128 118 L60 92 L52 108 L120 134 Z"/><path d="M205 110 L262 62 L274 72 L217 120 Z"/><path d="M205 150 L262 182 L254 196 L197 164 Z"/>
+        </svg>
+        <span class="tab-name" data-text="Sentinel-5P">Sentinel-5P</span>
+      </label>
+      <label class="tab" data-sat="s2">
+        <input class="sr-only" type="radio" name="satellite" value="s2">
+        <svg class="mini" viewBox="20 30 280 170" aria-hidden="true" focusable="false">
+          <path d="M120 110 L150 98 L200 118 L170 130 Z"/><path d="M120 110 L120 155 L170 175 L170 130"/><path d="M170 175 L200 163 L200 118"/><path d="M197 121 L214 108"/><path d="M212 100 L288 46 L296 60 L220 114 Z"/><path d="M128 157 L140 152 L162 161 L150 166 Z"/>
+        </svg>
+        <span class="tab-name" data-text="Sentinel-2">Sentinel-2</span>
+      </label>
+    </fieldset>
+    <div class="band" aria-hidden="true"></div>
+    <div class="map-wrap">
+      <div class="map" id="map"></div>
+      <div class="legend" id="legend"></div>
+    </div>
+
+    <div class="timeline" id="timeline">
+      <button class="play" type="button" aria-label="Play">
+        <svg class="icon-play" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 6.5 L18 12 L9 17.5 Z"/></svg>
+        <svg class="icon-pause" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 6.5 H10.5 V17.5 H8 Z M13.5 6.5 H16 V17.5 H13.5 Z"/></svg>
+        <svg class="icon-replay" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7.2 9.2 A6 6 0 1 1 6 12.8" fill="none"/><path d="M6.6 5.6 L6.9 9.6 L10.8 8.9" fill="none"/></svg>
+      </button>
+      <div class="track">
+        <div class="track-line" aria-hidden="true"></div>
+        <div class="track-items" aria-hidden="true"></div>
+        <div class="handle" role="slider" tabindex="0" aria-label="Observation time"></div>
+      </div>
+    </div>
+    <p class="sr-only" aria-live="polite" id="live"></p>
+  </section>
+
+  <div class="column" id="column">
+    <div class="orbit-line" aria-hidden="true"><div class="orbit-line-fill"></div></div>
+
+    <article class="block card card-s3" aria-labelledby="h-s3">
+      <div class="card-text reveal-text">
+        <h2 id="h-s3">Sentinel-3</h2>
+        <p>Sentinel-3 satellites measure the temperature and colour of land and sea, and the height of the ocean surface, covering the whole planet every day or two. Its radiometer sees in thermal infrared, so it can pick out fires even at night.</p>
+        <p>On the map, each square is a 1 km pixel where a fire was detected, coloured by the heat it was giving off at that moment, in megawatts.</p>
+      </div>
+      <div class="card-art">
+        <svg viewBox="0 0 300 220" role="img" aria-label="Line drawing of a Sentinel-3 satellite">
+          <g class="orbit" transform="rotate(-18 160 120)">
+            <rect x="60" y="78" width="220" height="84" rx="42"/><rect x="46" y="64" width="248" height="112" rx="56"/><rect x="32" y="50" width="276" height="140" rx="70"/>
+          </g>
+          <g class="sat">
+            <path d="M130 105 L160 92 L215 112 L185 125 Z"/><path d="M130 105 L130 150 L185 170 L185 125"/><path d="M185 170 L215 157 L215 112"/><path d="M132 112 L112 100"/><path d="M114 86 L34 38 L24 52 L104 100 Z"/><path d="M94 74 L84 88 M74 62 L64 76 M54 50 L44 64"/><ellipse cx="192" cy="104" rx="12" ry="5"/><path d="M180 104 L186 115 M204 104 L198 115"/><path d="M140 152 L175 166 L175 180 L140 166 Z"/><path d="M175 166 L183 162 L183 176 L175 180"/>
+          </g>
+        </svg>
+      </div>
+      <button class="show-on-map reveal-text" type="button" data-sat="s3">Show on the map</button>
+    </article>
+
+    <article class="block card card-s5p" aria-labelledby="h-s5p">
+      <div class="card-art">
+        <svg viewBox="0 0 300 220" role="img" aria-label="Line drawing of a Sentinel-5P satellite">
+          <g class="orbit" transform="rotate(18 160 120)">
+            <rect x="60" y="78" width="220" height="84" rx="42"/><rect x="46" y="64" width="248" height="112" rx="56"/><rect x="32" y="50" width="276" height="140" rx="70"/>
+          </g>
+          <g class="sat">
+            <path d="M135 110 L160 100 L200 115 L175 125 Z"/><path d="M135 110 L135 150 L175 165 L175 125"/><path d="M175 165 L200 155 L200 115"/><path d="M135 128 L124 126"/><path d="M128 118 L60 92 L52 108 L120 134 Z"/><path d="M105.6 109.4 L97.6 125.4 M83.1 100.8 L75.1 116.8"/><path d="M200 118 L208 113"/><path d="M205 110 L262 62 L274 72 L217 120 Z"/><path d="M223.8 94.2 L235.8 104.2 M242.6 78.3 L254.6 88.3"/><path d="M200 150 L205 152"/><path d="M205 150 L262 182 L254 196 L197 164 Z"/><path d="M223.8 160.6 L215.8 174.6 M242.6 171.1 L234.6 185.1"/><path d="M145 152 L165 160 L165 176 L145 168 Z"/>
+          </g>
+        </svg>
+      </div>
+      <div class="card-text reveal-text">
+        <h2 id="h-s5p">Sentinel-5P</h2>
+        <p>Sentinel-5P carries TROPOMI, an instrument that maps gases in the atmosphere, such as nitrogen dioxide, ozone, methane and carbon monoxide, across the whole planet every day.</p>
+        <p>On the map, carbon monoxide above the region's normal level, in the instrument's own pixels of about 5.5 × 7 km. Smoke from burning vegetation is rich in it.</p>
+      </div>
+      <button class="show-on-map reveal-text" type="button" data-sat="s5p">Show on the map</button>
+    </article>
+
+    <article class="block card card-s2" aria-labelledby="h-s2">
+      <div class="card-text reveal-text">
+        <h2 id="h-s2">Sentinel-2</h2>
+        <p>Sentinel-2 photographs land and coastlines in 13 wavelength bands, at up to 10 m detail, and returns to the same place every few days.</p>
+        <p>On the map, images taken before and after the fire, and burn severity estimated from how the vegetation's infrared reflection changed.</p>
+      </div>
+      <div class="card-art">
+        <svg viewBox="0 0 300 220" role="img" aria-label="Line drawing of a Sentinel-2 satellite">
+          <g class="orbit" transform="rotate(-18 170 120)">
+            <rect x="70" y="78" width="220" height="84" rx="42"/><rect x="56" y="64" width="248" height="112" rx="56"/><rect x="42" y="50" width="276" height="140" rx="70"/>
+          </g>
+          <g class="sat">
+            <path d="M120 110 L150 98 L200 118 L170 130 Z"/><path d="M120 110 L120 155 L170 175 L170 130"/><path d="M170 175 L200 163 L200 118"/><path d="M128 157 L140 152 L162 161 L150 166 Z"/><path d="M128 157 L128 176 L150 185 L150 166"/><path d="M150 185 L162 180 L162 161"/><path d="M197 121 L214 108"/><path d="M212 100 L288 46 L296 60 L220 114 Z"/><path d="M227.2 89.2 L235.2 103.2 M242.4 78.4 L250.4 92.4 M257.6 67.6 L265.6 81.6 M272.8 56.8 L280.8 70.8"/>
+          </g>
+        </svg>
+      </div>
+      <button class="show-on-map reveal-text" type="button" data-sat="s2">Show on the map</button>
+    </article>
+
+    <section class="block sources" aria-labelledby="h-sources">
+      <div class="reveal-text">
+        <h2 id="h-sources">Sources</h2>
+        <p>Contains modified Copernicus Sentinel data 2026. Sentinel-3 SLSTR fire radiative power and Sentinel-5P TROPOMI carbon monoxide from the Copernicus Data Space Ecosystem; Sentinel-2 Level-2A imagery from Element84 Earth Search.</p>
+        <p>Fire timeline and early burned-area estimate: Croatian Firefighting Association (HVZ). Earlier Sentinel-2 analysis of this fire: <a href="https://seacras.com/satellite-analysis-of-the-omis-mimice-wildfire-what-do-the-data-reveal-after-the-fire">SeaCras</a>.</p>
+        <details class="products">
+          <summary>Products used</summary>
+          <ul id="products"></ul>
+        </details>
+        <div class="sources-foot">
+          <a href="https://github.com/lukatoprek/omis-wildfire-2026">Code and data pipeline on GitHub</a>
+          <span class="watermark" id="watermark">Luka Toprek, 2026</span>
+        </div>
+      </div>
+    </section>
+  </div>
+
+</main>
+</body>
+</html>
