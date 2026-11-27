@@ -9,6 +9,9 @@
   const reduced = () => motionQuery.matches;
   const EASING = "cubic-bezier(0.2, 0, 0, 1)";
   const ease = cubicBezier(0.2, 0, 0, 1);
+  // Changes between observations use one symmetric curve, so every step feels the same speed.
+  const FADE_EASING = "cubic-bezier(0.45, 0, 0.55, 1)";
+  const fade = cubicBezier(0.45, 0, 0.55, 1);
 
   const VIEWS = {
     s3: { name: "Sentinel-3", frame: "local" },
@@ -21,7 +24,9 @@
   const CO_STOPS = ["#EBDDF3", "#C9A6E0", "#9E6BC7", "#6E3FA0", "#3E1C66"]; // 0, 1.5, 3, 4.5, 6+
   const CO_MAX = 6;
   const CO_OPAQUE_AT = 2; // opacity rises from 0 at enh <= 0 to 0.9 at enh >= 2
-  const DURATION = { view: 400, zoom: 700, drag: 250, jump: 450, playFade: 700, hold: 1200, trace: 600, overlay: 400 };
+  // ms. 'tick' is every change between observations (click, key, play); 'enter' is the first data
+  // layer fading in on an empty map when a view is opened.
+  const DURATION = { view: 400, zoom: 700, drag: 350, tick: 1100, hold: 1600, enter: 1400, trace: 1000, overlay: 600 };
 
   // ------------------------------------------------------------------ helpers
 
@@ -43,7 +48,7 @@
   }
 
   /** Run fn(k) with eased k from 0 to 1 over ms; returns a cancel function. Instant with reduced motion. */
-  function tween(ms, fn, done) {
+  function tween(ms, fn, done, curve = ease) {
     if (reduced() || ms <= 0) {
       fn(1);
       if (done) done();
@@ -54,7 +59,7 @@
       if (stopped) return;
       if (start === null) start = now;
       const k = Math.min(1, (now - start) / ms);
-      fn(ease(k));
+      fn(curve(k));
       if (k < 1) frame = requestAnimationFrame(step);
       else if (done) done();
     };
@@ -63,6 +68,7 @@
   }
 
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  const smooth = (x) => { const t = clamp(x, 0, 1); return t * t * (3 - 2 * t); };
   const lerp = (a, b, f) => a + (b - a) * f;
   const fmtInt = (n) => Math.round(n).toLocaleString("en-GB");
 
@@ -139,9 +145,22 @@
       }
     }
 
+    /**
+     * Show the mix between observation a and observation b at fraction f (0 = a, 1 = b).
+     * Data overlays (stagger) fade the old layer out before the new one fades in, so two
+     * observations are never shown on top of each other. Full images crossfade: the lower one
+     * stays opaque while the upper one fades, so the map never shows through.
+     */
     setMix(a, b, f) {
       this.layers.forEach((layer, i) => {
-        layer.style.opacity = String((i === a ? 1 - f : 0) + (i === b ? f : 0));
+        let opacity = 0;
+        if (a === b) opacity = i === a ? 1 : 0;
+        else if (this.stagger) opacity = i === a ? 1 - smooth(f / 0.6) : i === b ? smooth((f - 0.4) / 0.6) : 0;
+        else if (i === a || i === b) {
+          const upper = Math.max(a, b);
+          opacity = i !== upper ? 1 : i === b ? f : 1 - f;
+        }
+        layer.style.opacity = String(opacity);
       });
     }
 
@@ -151,12 +170,20 @@
     reset() {}
   }
 
+  /** Fade a group in from nothing, after a delay (the map stays empty until then). */
+  function fadeIn(node, delay) {
+    node.getAnimations().forEach((a) => a.cancel());
+    if (reduced()) return;
+    node.animate([{ opacity: 0 }, { opacity: 1 }],
+      { duration: DURATION.enter, delay, easing: FADE_EASING, fill: "backwards" });
+  }
+
   /** Draw a path in by animating its dash offset (pathLength is 1), optionally after a delay. */
   function tracePath(path, ms, delay = 0) {
     path.getAnimations().forEach((a) => a.cancel());
     if (reduced()) return;
     path.animate([{ strokeDashoffset: "1.001" }, { strokeDashoffset: "0" }],
-      { duration: ms, delay, easing: EASING, fill: "backwards" });
+      { duration: ms, delay, easing: FADE_EASING, fill: "backwards" });
   }
 
   function perimeterPath(d, parent, scene) {
@@ -169,15 +196,21 @@
     const scene = new Scene("s3", data.frames.local, mapEl);
     const { passes } = data.s3;
     scene.image(`data/${data.s3.base_image}`);
+    scene.stagger = true;
+    const layers = svg("g", { class: "data-layers" }, scene.svg);
     for (const pass of passes) {
-      const g = svg("g", { class: "tick-layer" }, scene.svg);
+      const g = svg("g", { class: "tick-layer" }, layers);
       if (pass.image) scene.image(`data/${pass.image}`, g);
       scene.layers.push(g);
     }
     const perimeter = perimeterPath(data.s3.perimeter_path, scene.svg, scene);
     scene.labels(data.labels.local);
-    // The perimeter traces itself in once the scene's own transition has finished.
-    scene.enter = (transitionMs) => tracePath(perimeter, DURATION.trace, transitionMs);
+    // Opening the view starts from an empty map: once the scene's own transition has finished, the
+    // first pass fades in while the perimeter traces itself.
+    scene.enter = (delayMs) => {
+      fadeIn(layers, delayMs);
+      tracePath(perimeter, DURATION.trace, delayMs);
+    };
     scene.describe = (i) => {
       const p = passes[i], t = data.timeline.s3.ticks[i];
       if (!p.pixels.length) return `Sentinel-3 view of Omiš, ${t.full_label}, no fire detected, clear sky`;
@@ -190,8 +223,11 @@
   function buildS5P(data, mapEl) {
     const scene = new Scene("s5p", data.frames.regional, mapEl);
     scene.image(`data/${data.s5p.background_image}`);
+    scene.stagger = true;
+    const layers = svg("g", { class: "data-layers" }, scene.svg);
+    scene.enter = (delayMs) => fadeIn(layers, delayMs);
     for (const day of data.s5p.days) {
-      const g = svg("g", { class: "tick-layer" }, scene.svg);
+      const g = svg("g", { class: "tick-layer" }, layers);
       for (const px of day.pixels) {
         const alpha = 0.9 * clamp(px.enh / CO_OPAQUE_AT, 0, 1);
         if (alpha <= 0) continue;
@@ -496,15 +532,15 @@
       this.cancelAnim = tween(ms, (k) => this.setMix(from, target, k), () => {
         this.settled(target);
         if (done) done();
-      });
+      }, fade);
     }
 
     /** After a drag, glide to the nearest tick. */
     settleNearest() {
       const { a, b, f } = this.mix;
       const target = f < 0.5 ? 0 : 1;
-      this.cancelAnim = tween(DURATION.drag * Math.abs(target - f) * 2, (k) => this.setMix(a, b, lerp(f, target, k)),
-        () => this.settled(target === 0 ? a : b));
+      this.cancelAnim = tween(DURATION.drag, (k) => this.setMix(a, b, lerp(f, target, k)),
+        () => this.settled(target === 0 ? a : b), fade);
     }
 
     fromX(x) {
@@ -535,15 +571,14 @@
         if (!this.playing) return;
         const current = this.nearest;
         if (current >= last) { this.stop(); return; }
-        const fade = reduced() ? 0 : DURATION.playFade;
-        this.jumpTo(current + 1, fade, () => {
+        this.jumpTo(current + 1, DURATION.tick, () => {
           if (!this.playing) return;
           if (this.nearest >= last) this.stop();
-          else this.holdTimer = setTimeout(step, DURATION.hold + (reduced() ? DURATION.playFade : 0));
+          else this.holdTimer = setTimeout(step, DURATION.hold + (reduced() ? DURATION.tick : 0));
         });
       };
       if (this.nearest >= last) {
-        this.jumpTo(0, reduced() ? 0 : DURATION.playFade, () => {
+        this.jumpTo(0, DURATION.tick, () => {
           if (this.playing) this.holdTimer = setTimeout(step, DURATION.hold);
         });
       } else {
@@ -594,7 +629,7 @@
       this.track.addEventListener("pointerdown", (e) => {
         if (e.target === this.handle || e.button !== 0) return;
         this.interrupt();
-        this.jumpTo(this.nearestTo(e.clientX - this.track.getBoundingClientRect().left), DURATION.jump);
+        this.jumpTo(this.nearestTo(e.clientX - this.track.getBoundingClientRect().left), DURATION.tick);
       });
 
       this.handle.addEventListener("keydown", (e) => {
@@ -608,7 +643,7 @@
         if (target === null) return;
         e.preventDefault();
         this.interrupt();
-        this.jumpTo(target, DURATION.jump);
+        this.jumpTo(target, DURATION.tick);
       });
     }
   }
@@ -811,6 +846,7 @@
     scenes.s3.root.classList.add("is-active");
     timeline.load(data.timeline.s3);
     resize();
+    scenes.s3.enter(300);
     if (document.fonts) document.fonts.ready.then(() => timeline.layout());
     renderProducts(document.getElementById("products"), data.provenance);
     scrollBuild();
