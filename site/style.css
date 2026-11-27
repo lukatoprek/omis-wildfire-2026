@@ -18,6 +18,14 @@
   --rule-sources: #B9C6C2;
   --sources: #D9E2DF;
 
+  /* The dark stage behind the title, map and timeline: close to the imagery's sea, so the map
+     merges into its surroundings instead of sitting as a dark block on a light page. */
+  --stage: #16262E;
+  --stage-panel: #22353F;
+  --stage-text: #E8EEEC;
+  --stage-muted: #A7B6B2;
+  --stage-rule: #5E7470;
+
   --s3-fill: #F47E5A; --s3-ink: #4D1B0B;
   --s5p-fill: #74A7BE; --s5p-ink: #0F3443;
   --s2-fill: #A3BD78; --s2-ink: #2E3D12;
@@ -65,11 +73,23 @@ a:hover { text-decoration-thickness: 2px; }
 
 :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 
-.page {
+.wrap {
   max-width: 1640px;
   margin: 0 auto;
-  padding: 56px 40px 40px;
+  padding-inline: 40px;
 }
+
+.stage {
+  background-color: var(--stage);
+  /* Static star field (decoration): two tiles of unrelated sizes so the pattern never repeats
+     visibly. The map and panels are opaque, so the stars only show around them. */
+  background-image: url("stars-a.svg"), url("stars-b.svg");
+  background-size: 997px 613px, 1301px 787px;
+  background-position: 0 0, 420px 180px;
+  color: var(--stage-text);
+}
+.stage-inner { padding-top: 56px; padding-bottom: 40px; }
+.lower { padding-top: 56px; padding-bottom: 40px; }
 
 /* ---------------------------------------------------------------- header */
 
@@ -160,7 +180,9 @@ a:hover { text-decoration-thickness: 2px; }
   overflow: hidden;
 }
 
-.tab:hover { background: color-mix(in srgb, var(--tab-fill) 28%, transparent); }
+@media (hover: hover) {
+  .tab:not(:has(input:checked)):hover { background: color-mix(in srgb, var(--tab-fill) 28%, transparent); }
+}
 
 .tab:has(input:checked) {
   background: var(--tab-fill);
@@ -231,6 +253,7 @@ a:hover { text-decoration-thickness: 2px; }
   padding: 14px 16px;
   border-radius: var(--radius);
   background: var(--bg);
+  color: var(--ink);
   font-size: 13px;
   line-height: 1.45;
 }
@@ -399,7 +422,6 @@ a:hover { text-decoration-thickness: 2px; }
 
 .column {
   position: relative;
-  margin-top: 56px;
   padding-left: var(--gutter);
 }
 
@@ -528,9 +550,45 @@ a:hover { text-decoration-thickness: 2px; }
 .sources-foot a { display: inline-flex; align-items: center; min-height: 44px; }
 .watermark { color: var(--muted); }
 
+/* ---------------------------------------------------------------- dark stage */
+
+.stage :focus-visible,
+.stage .tab:has(input:focus-visible) { outline-color: var(--stage-text); }
+.stage .legend :focus-visible,
+.stage .legend .switch input:focus-visible + .switch-track { outline-color: var(--ink); }
+
+.stage .intro h1 { color: var(--stage-text); }
+
+.stage .lede {
+  background: var(--stage-panel);
+  border-top-color: var(--stage-rule);
+  color: var(--stage-text);
+}
+
+.stage .tab { color: var(--stage-text); }
+.stage .tab .mini { stroke: var(--stage-muted); }
+@media (hover: hover) {
+  .stage .tab:not(:has(input:checked)):hover { background: color-mix(in srgb, var(--tab-fill) 22%, transparent); }
+}
+.stage .tab:has(input:checked) { color: var(--tab-ink); }
+.stage .tab:has(input:checked) .mini { stroke: var(--tab-ink); }
+
+.stage .map { background: var(--stage-panel); }
+
+.stage .play { border-color: var(--stage-text); color: var(--stage-text); }
+.stage .play:hover { background: var(--stage-panel); }
+.stage .play .icon-play, .stage .play .icon-pause path { fill: var(--stage-text); }
+.stage .play .icon-replay path { stroke: var(--stage-text); }
+.stage .track-line, .stage .tl-tick { background: var(--stage-text); }
+.stage .tl-label { color: var(--stage-text); }
+.stage .tl-mark-label { color: var(--stage-muted); }
+.stage .tl-mark.is-event, .stage .tl-mark.is-day { border-left-color: var(--stage-muted); }
+.stage .handle { border-color: var(--stage-text); }
+
 /* ---------------------------------------------------------------- medium widths */
 
 @media (max-width: 1099.98px) {
+  .stage .lede { background: none; color: var(--stage-muted); }
   .viewer-head { flex-direction: column; align-items: stretch; gap: 22px; }
   .viewer-head .tabs { order: 2; }
   .lede {
@@ -550,7 +608,17 @@ a:hover { text-decoration-thickness: 2px; }
 /* ---------------------------------------------------------------- phone */
 
 @media (max-width: 719.98px) {
-  .page { padding: 28px 20px 32px; }
+  .wrap { padding-inline: 20px; }
+  .stage-inner { padding-top: 28px; padding-bottom: 28px; }
+  .lower { padding-top: 40px; padding-bottom: 32px; }
+  .stage .legend { color: var(--stage-text); }
+  .stage .legend .lg-meta { color: var(--stage-muted); border-top-color: var(--stage-rule); }
+  .stage .legend .lg-sample svg rect:first-child { fill: var(--stage-panel); }
+  .stage .legend :focus-visible,
+  .stage .legend .switch input:focus-visible + .switch-track { outline-color: var(--stage-text); }
+  .stage .legend .switch { color: var(--stage-muted); }
+  .stage .legend .switch-track { background: var(--stage-rule); }
+  .stage .legend .switch input:checked + .switch-track { background: var(--s2-fill); }
 
   .intro h1 { font-size: 26px; line-height: 1.15; }
   .lede { font-size: 15px; line-height: 1.55; }
